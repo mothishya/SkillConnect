@@ -139,30 +139,35 @@ const updateRequestStatus = async (req, res) => {
   }
 };
 
+
 const getMyConnections = async (req, res) => {
   try {
-    const userId = req.user.id;
-
     const connections = await Connection.find({
       $or: [
-        { sender: userId },
-        { receiver: userId },
+        { sender: req.user.id },
+        { receiver: req.user.id },
       ],
       status: "accepted",
     })
-      .populate("sender", "name email department college skillsOffered")
-      .populate("receiver", "name email department college skillsOffered")
+      .populate(
+        "sender",
+        "name email department college skillsOffered skillsWanted"
+      )
+      .populate(
+        "receiver",
+        "name email department college skillsOffered skillsWanted"
+      )
       .sort({ updatedAt: -1 });
 
     const myConnections = connections.map((connection) => {
-      const connectedUser =
-        String(connection.sender._id) === String(userId)
-          ? connection.receiver
-          : connection.sender;
+      const isSender =
+        connection.sender._id.toString() === req.user.id;
 
       return {
         connectionId: connection._id,
-        connectedUser,
+        connectedUser: isSender
+          ? connection.receiver
+          : connection.sender,
         connectedAt: connection.updatedAt,
       };
     });
@@ -173,7 +178,7 @@ const getMyConnections = async (req, res) => {
       connections: myConnections,
     });
   } catch (error) {
-    console.error("My connections error:", error.message);
+    console.error("Get connections error:", error.message);
 
     res.status(500).json({
       success: false,
@@ -181,6 +186,7 @@ const getMyConnections = async (req, res) => {
     });
   }
 };
+
 
 
 module.exports = { sendRequest, getIncomingRequests , updateRequestStatus, getMyConnections };
