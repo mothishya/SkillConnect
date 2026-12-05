@@ -1,6 +1,7 @@
 
 const Connection = require("../models/Connection");
 const User = require("../models/User");
+const Notification = require("../models/Notification");
 
 // Send connection request
 const sendRequest = async (req, res) => {
@@ -49,10 +50,22 @@ const sendRequest = async (req, res) => {
       });
     }
 
-    // Create new request
+    // Get sender details
+    const sender = await User.findById(senderId).select("name");
+
+    // Create new connection request
     const connection = await Connection.create({
       sender: senderId,
       receiver: receiverId,
+    });
+
+    // Create notification for receiver
+    await Notification.create({
+      recipient: receiverId,
+      sender: senderId,
+      type: "request_received",
+      message: `${sender.name} sent you a connection request`,
+      relatedConnection: connection._id,
     });
 
     res.status(201).json({
@@ -71,6 +84,7 @@ const sendRequest = async (req, res) => {
   }
 };
 
+
 // Get incoming connection requests
 const getIncomingRequests = async (req, res) => {
   try {
@@ -86,6 +100,7 @@ const getIncomingRequests = async (req, res) => {
       count: requests.length,
       requests,
     });
+
   } catch (error) {
     console.error("Incoming requests error:", error.message);
 
@@ -96,6 +111,8 @@ const getIncomingRequests = async (req, res) => {
   }
 };
 
+
+// Accept or reject connection request
 const updateRequestStatus = async (req, res) => {
   try {
     const { status } = req.body;
@@ -121,14 +138,30 @@ const updateRequestStatus = async (req, res) => {
       });
     }
 
+    // Get the name of the student updating the request
+    const receiver = await User.findById(req.user.id).select("name");
+
+    // Update connection status
     request.status = status;
     await request.save();
+
+    // Notify the original sender
+    await Notification.create({
+      recipient: request.sender,
+      sender: req.user.id,
+      type: status === "accepted"
+        ? "request_accepted"
+        : "request_rejected",
+      message: `${receiver.name} ${status} your connection request`,
+      relatedConnection: request._id,
+    });
 
     res.status(200).json({
       success: true,
       message: `Connection request ${status} successfully!`,
       request,
     });
+
   } catch (error) {
     console.error("Update request error:", error.message);
 
@@ -140,6 +173,7 @@ const updateRequestStatus = async (req, res) => {
 };
 
 
+// Get accepted connections
 const getMyConnections = async (req, res) => {
   try {
     const connections = await Connection.find({
@@ -177,6 +211,7 @@ const getMyConnections = async (req, res) => {
       count: myConnections.length,
       connections: myConnections,
     });
+
   } catch (error) {
     console.error("Get connections error:", error.message);
 
@@ -188,5 +223,9 @@ const getMyConnections = async (req, res) => {
 };
 
 
-
-module.exports = { sendRequest, getIncomingRequests , updateRequestStatus, getMyConnections };
+module.exports = {
+  sendRequest,
+  getIncomingRequests,
+  updateRequestStatus,
+  getMyConnections,
+};
