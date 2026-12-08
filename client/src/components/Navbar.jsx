@@ -1,3 +1,4 @@
+
 import { Link } from "react-router-dom";
 
 function Navbar() {
@@ -9,6 +10,8 @@ function Navbar() {
 
       <div className="nav-links">
         <Link to="/">Home</Link>
+        <Link to="/profile">My Profile</Link>
+        <Link to="/notifications">🔔 Notifications</Link>
         <Link to="/login">Login</Link>
         <Link to="/register" className="nav-register">
           Get Started

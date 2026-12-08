@@ -4,6 +4,7 @@ const {
   registerUser,
   loginUser,
   getProfile,
+  updateProfile,
   logoutUser,
 } = require("../controllers/authController");
 
@@ -14,8 +15,7 @@ const router = express.Router();
 // Public routes
 router.post("/register", registerUser);
 router.post("/login", loginUser);
-
-// Protected route
+router.put("/profile", protect, updateProfile);
 router.get("/profile", protect, getProfile);
 router.post("/logout", protect, logoutUser);
 
