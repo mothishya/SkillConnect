@@ -158,4 +158,70 @@ const logoutUser = (req, res) => {
   });
 };
 
-module.exports = { registerUser, loginUser, getProfile, logoutUser };
+const updateProfile = async (req, res) => {
+  try {
+    const { name, department, college, bio } = req.body;
+
+    const allowedFields = ["name", "department", "college", "bio"];
+    const updates = {};
+
+    for (const field of allowedFields) {
+      if (req.body[field] !== undefined) {
+        if (typeof req.body[field] !== "string") {
+          return res.status(400).json({
+            success: false,
+            message: `${field} must be a string`,
+          });
+        }
+
+        updates[field] = req.body[field].trim();
+      }
+    }
+
+    if (Object.keys(updates).length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Please provide at least one field to update",
+      });
+    }
+
+    if (updates.name !== undefined && !updates.name) {
+      return res.status(400).json({
+        success: false,
+        message: "Name cannot be empty",
+      });
+    }
+
+    const user = await User.findByIdAndUpdate(
+      req.user.id,
+      { $set: updates },
+      {
+        new: true,
+        runValidators: true,
+      }
+    ).select("-password");
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found",
+      });
+    }
+
+    res.status(200).json({
+      success: true,
+      message: "Profile updated successfully!",
+      user,
+    });
+
+  } catch (error) {
+    console.error("Update profile error:", error.message);
+
+    res.status(500).json({
+      success: false,
+      message: "Error updating profile",
+    });
+  }
+};
+
+module.exports = { registerUser, loginUser, getProfile, logoutUser, updateProfile };
