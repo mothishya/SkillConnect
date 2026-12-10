@@ -291,5 +291,28 @@ const getStudentProfile = async (req, res) => {
   }
 };
 
+// Get all students for discovery
+const getAllStudents = async (req, res) => {
+  try {
+    const students = await User.find({
+      _id: { $ne: req.user.id },
+      role: "student"
+    })
+      .select("name email department college bio skillsOffered skillsWanted")
+      .sort({ name: 1 });
 
-module.exports = { addSkill, getMySkills, updateSkill, deleteSkill, discoverStudents , getStudentProfile };
+    res.status(200).json({
+      success: true,
+      count: students.length,
+      students
+    });
+
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: "Unable to fetch students"
+    });
+  }
+};
+
+module.exports = { addSkill, getMySkills, updateSkill, deleteSkill, discoverStudents , getStudentProfile, getAllStudents };

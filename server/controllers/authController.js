@@ -55,6 +55,125 @@ const registerUser = async (req, res) => {
   }
 };
 
+const bulkRegisterStudents = async (req, res) => {
+  try {
+    // Allow this testing API only outside production
+    if (process.env.NODE_ENV === "production") {
+      return res.status(403).json({
+        success: false,
+        message: "Bulk registration is disabled in production",
+      });
+    }
+
+    const { password, students } = req.body;
+
+    if (!password || typeof password !== "string" || password.length < 8) {
+      return res.status(400).json({
+        success: false,
+        message: "A password of at least 8 characters is required",
+      });
+    }
+
+    if (!Array.isArray(students) || students.length === 0 || students.length > 20) {
+      return res.status(400).json({
+        success: false,
+        message: "Provide between 1 and 20 students",
+      });
+    }
+
+    const registered = [];
+    const skipped = [];
+
+    for (const student of students) {
+      const {
+        name,
+        email,
+        department = "",
+        college = "",
+        bio = "",
+        skillsOffered = [],
+        skillsWanted = [],
+      } = student;
+
+      if (
+        typeof name !== "string" ||
+        !name.trim() ||
+        typeof email !== "string" ||
+        !email.trim()
+      ) {
+        skipped.push({
+          email: email || "Unknown",
+          reason: "Name and email are required",
+        });
+        continue;
+      }
+
+      if (
+        !Array.isArray(skillsOffered) ||
+        !Array.isArray(skillsWanted) ||
+        !skillsOffered.every((skill) => typeof skill === "string") ||
+        !skillsWanted.every((skill) => typeof skill === "string")
+      ) {
+        skipped.push({
+          email,
+          reason: "Skills must be arrays of strings",
+        });
+        continue;
+      }
+
+      const normalizedEmail = email.toLowerCase().trim();
+
+      const existingUser = await User.findOne({
+        email: normalizedEmail,
+      });
+
+      if (existingUser) {
+        skipped.push({
+          email: normalizedEmail,
+          reason: "Email already registered",
+        });
+        continue;
+      }
+
+      const hashedPassword = await bcrypt.hash(password, 10);
+
+      const user = await User.create({
+        name: name.trim(),
+        email: normalizedEmail,
+        password: hashedPassword,
+        department,
+        college,
+        bio,
+        skillsOffered: skillsOffered.map((skill) => skill.trim()).filter(Boolean),
+        skillsWanted: skillsWanted.map((skill) => skill.trim()).filter(Boolean),
+        role: "student",
+      });
+
+      registered.push({
+        id: user._id,
+        name: user.name,
+        email: user.email,
+      });
+    }
+
+    return res.status(201).json({
+      success: true,
+      message: "Bulk registration completed",
+      registeredCount: registered.length,
+      skippedCount: skipped.length,
+      registered,
+      skipped,
+    });
+  } catch (error) {
+    console.error("Bulk registration error:", error.message);
+
+    return res.status(500).json({
+      success: false,
+      message: "Error during bulk registration",
+    });
+  }
+};
+
 const loginUser = async (req, res) => {
   try {
     const { email, password } = req.body;
@@ -224,4 +343,4 @@ const updateProfile = async (req, res) => {
   }
 };
 
-module.exports = { registerUser, loginUser, getProfile, logoutUser, updateProfile };
+module.exports = { registerUser, loginUser, getProfile, logoutUser, updateProfile , bulkRegisterStudents };
