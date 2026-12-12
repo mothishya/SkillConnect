@@ -1,9 +1,19 @@
-const getHealth = (req, res) => {
-  res.status(200).json({
-    success: true,
-    message: "SkillConnect API is running!",
-    project: "SkillConnect",
-  });
-};
+const mongoose = require("mongoose");
+const { ok } = require("../utils/response");
+const { isCloudinaryConfigured } = require("../config/cloudinary");
+const { isEmailConfigured } = require("../services/emailService");
+const { isAIConfigured } = require("../services/aiService");
 
-module.exports = { getHealth };
+const STATES = ["disconnected", "connected", "connecting", "disconnecting"];
+
+exports.health = (_req, res) => {
+  const db = STATES[mongoose.connection.readyState] || "unknown";
+  res.status(db === "connected" ? 200 : 503);
+  return ok(res, {
+    status: db === "connected" ? "ok" : "degraded",
+    uptime: Math.round(process.uptime()),
+    database: db,
+    services: { uploads: isCloudinaryConfigured, email: isEmailConfigured, ai: isAIConfigured() },
+    timestamp: new Date().toISOString(),
+  }, undefined, db === "connected" ? 200 : 503);
+};

@@ -1,90 +1,56 @@
-
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
-import api from "../api";
+import { useForm } from "react-hook-form";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Mail } from "lucide-react";
+import AuthShell from "./AuthShell";
+import PasswordInput from "../components/PasswordInput";
+import { Spinner } from "../components/States";
+import { useAuth } from "../context/AuthContext";
+import { errorMessage } from "../api";
 
-function Login() {
+export default function Login() {
+  const { login } = useAuth();
   const navigate = useNavigate();
-
-  const [form, setForm] = useState({
-    email: "",
-    password: ""
-  });
-
+  const location = useLocation();
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
+  const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm();
 
-  const handleChange = (e) => {
-    setForm({
-      ...form,
-      [e.target.name]: e.target.value
-    });
-  };
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-
+  const onSubmit = async ({ email, password }) => {
+    setError("");
     try {
-      setLoading(true);
-      setError("");
-
-      const response = await api.post("/auth/login", form);
-
-      if (response.data.success) {
-        alert("Login successful!");
-        navigate("/");
-      } else {
-        setError(response.data.message || "Login failed");
-      }
-    } catch (err) {
-      setError(
-        err.response?.data?.message || err.message || "Login failed"
-      );
-    } finally {
-      setLoading(false);
+      const user = await login(email, password);
+      const admin = ["admin", "superadmin"].includes(user.role);
+      navigate(location.state?.from || (admin ? "/admin" : "/dashboard"), { replace: true });
+    } catch (e) {
+      setError(errorMessage(e));
     }
   };
 
   return (
-    <div className="auth-page">
-      <div className="auth-card">
-        <h1>Welcome Back</h1>
-        <p>Login to continue your learning journey.</p>
-
-        <form onSubmit={handleSubmit}>
-          <label>Email</label>
-          <input
-            type="email"
-            name="email"
-            placeholder="Enter your email"
-            value={form.email}
-            onChange={handleChange}
-            required
-          />
-
-          <label>Password</label>
-          <input
-            type="password"
-            name="password"
-            placeholder="Enter your password"
-            value={form.password}
-            onChange={handleChange}
-            required
-          />
-
-          {error && <p style={{ color: "red" }}>{error}</p>}
-
-          <button
-            type="submit"
-            className="primary-btn"
-            disabled={loading}
-          >
-            {loading ? "Logging in..." : "Login"}
-          </button>
-        </form>
-      </div>
-    </div>
+    <AuthShell title="Welcome back" subtitle="Log in to continue learning with your peers.">
+      <form onSubmit={handleSubmit(onSubmit)} noValidate>
+        {error && <div className="alert alert-error mb-2" role="alert">{error}</div>}
+        <div className="field">
+          <label htmlFor="email">Email</label>
+          <div className="input-icon">
+            <Mail aria-hidden="true" />
+            <input id="email" type="email" autoComplete="email" className={`input ${errors.email ? "has-error" : ""}`} {...register("email", { required: "Email is required" })} />
+          </div>
+          {errors.email && <span className="field-error">{errors.email.message}</span>}
+        </div>
+        <div className="field">
+          <div className="row-between">
+            <label htmlFor="password">Password</label>
+            <Link to="/forgot-password" className="small">Forgot password?</Link>
+          </div>
+          <PasswordInput id="password" autoComplete="current-password" hasError={!!errors.password} {...register("password", { required: "Password is required" })} />
+          {errors.password && <span className="field-error">{errors.password.message}</span>}
+        </div>
+        <button className="btn btn-primary btn-lg btn-block" disabled={isSubmitting}>
+          {isSubmitting ? <Spinner small /> : "Log in"}
+        </button>
+      </form>
+      <p className="muted mt-3 mb-0">New to SkillConnect? <Link to="/register">Create an account</Link></p>
+    </AuthShell>
   );
 }
-
-export default Login;

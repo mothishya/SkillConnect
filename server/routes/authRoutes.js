@@ -1,22 +1,20 @@
-const express = require("express");
+const router = require("express").Router();
+const c = require("../controllers/authController");
+const validate = require("../middleware/validate");
+const { protect } = require("../middleware/auth");
+const { authLimiter } = require("../middleware/rateLimiters");
+const { auth } = require("../validators");
 
-const {
-  registerUser,
-  loginUser,
-  getProfile,
-  updateProfile,
-  logoutUser,
-} = require("../controllers/authController");
-
-const protect = require("../middleware/authMiddleware");
-
-const router = express.Router();
-
-// Public routes
-router.post("/register", registerUser);
-router.post("/login", loginUser);
-router.put("/profile", protect, updateProfile);
-router.get("/profile", protect, getProfile);
-router.post("/logout", protect, logoutUser);
+router.get("/csrf", c.csrf);
+router.post("/register", authLimiter, validate({ body: auth.register }), c.register);
+router.post("/login", authLimiter, validate({ body: auth.login }), c.login);
+router.post("/logout", c.logout);
+router.get("/me", protect, c.me);
+router.get("/socket-token", protect, c.socketToken);
+router.post("/verify-email", authLimiter, validate({ body: auth.token }), c.verifyEmail);
+router.post("/resend-verification", authLimiter, validate({ body: auth.email }), c.resendVerification);
+router.post("/forgot-password", authLimiter, validate({ body: auth.email }), c.forgotPassword);
+router.post("/reset-password", authLimiter, validate({ body: auth.reset }), c.resetPassword);
+router.patch("/change-password", protect, authLimiter, validate({ body: auth.changePassword }), c.changePassword);
 
 module.exports = router;

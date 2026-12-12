@@ -1,24 +1,15 @@
+const router = require("express").Router();
+const c = require("../controllers/skillController");
+const validate = require("../middleware/validate");
+const { protect } = require("../middleware/auth");
+const { skills, idParam } = require("../validators");
 
-const express = require("express");
-
-const protect = require("../middleware/authMiddleware");
-const {
-    addSkill,
-    getMySkills,
-    updateSkill,
-    deleteSkill,
-    discoverStudents,
-    getStudentProfile
-} = require("../controllers/skillController");
-
-const router = express.Router();
-
-// Add a skill (only logged-in users)
-router.post("/add", protect, addSkill);
-router.get("/my-skills", protect, getMySkills);
-router.put("/update", protect, updateSkill);
-router.delete("/delete", protect, deleteSkill);
-router.get("/discover", protect, discoverStudents);
-router.get("/profile/:id", protect, getStudentProfile);
+router.get("/categories", c.listCategories);
+router.use(protect);
+router.get("/", validate({ query: skills.search }), c.searchCatalog);
+router.get("/mine", c.mySkills);
+router.post("/mine", validate({ body: skills.create }), c.addSkill);
+router.patch("/mine/:id", validate({ params: idParam, body: skills.update }), c.updateSkill);
+router.delete("/mine/:id", validate({ params: idParam }), c.deleteSkill);
 
 module.exports = router;

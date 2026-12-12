@@ -1,0 +1,16 @@
+module.exports = {
+  User: require("./User"),
+  Token: require("./Token"),
+  SkillCategory: require("./SkillCategory"),
+  Skill: require("./Skill"),
+  UserSkill: require("./UserSkill"),
+  Connection: require("./Connection"),
+  Conversation: require("./Conversation"),
+  Message: require("./Message"),
+  Notification: require("./Notification"),
+  LearningSession: require("./LearningSession"),
+  Review: require("./Review"),
+  Resource: require("./Resource"),
+  Report: require("./Report"),
+  AuditLog: require("./AuditLog"),
+};

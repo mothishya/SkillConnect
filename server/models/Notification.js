@@ -1,59 +1,36 @@
-
 const mongoose = require("mongoose");
+
+const TYPES = [
+  "connection_request",
+  "connection_accepted",
+  "connection_rejected",
+  "message",
+  "session_request",
+  "session_accepted",
+  "session_rejected",
+  "session_rescheduled",
+  "session_cancelled",
+  "session_completed",
+  "session_reminder",
+  "review",
+  "report_update",
+  "system",
+];
 
 const notificationSchema = new mongoose.Schema(
   {
-    // Student who receives the notification
-    recipient: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "User",
-      required: true,
-    },
-
-    // Student who triggered the notification
-    sender: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "User",
-      required: true,
-    },
-
-    // Notification category
-    type: {
-      type: String,
-      enum: [
-        "request_received",
-        "request_accepted",
-        "request_rejected",
-      ],
-      required: true,
-    },
-
-    // Notification message
-    message: {
-      type: String,
-      required: true,
-      trim: true,
-    },
-
-    // Related connection request
-    relatedConnection: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "Connection",
-      required: true,
-    },
-
-    // Read or unread status
-    isRead: {
-      type: Boolean,
-      default: false,
-    },
+    recipient: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+    sender: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+    type: { type: String, enum: TYPES, required: true },
+    message: { type: String, required: true, trim: true, maxlength: 300 },
+    link: { type: String, default: "" },
+    isRead: { type: Boolean, default: false },
   },
   { timestamps: true }
 );
 
-const Notification = mongoose.model(
-  "Notification",
-  notificationSchema
-);
+notificationSchema.index({ recipient: 1, isRead: 1, createdAt: -1 });
 
-module.exports = Notification;
+notificationSchema.statics.TYPES = TYPES;
+
+module.exports = mongoose.model("Notification", notificationSchema);

@@ -1,23 +1,11 @@
-
-# Dependencies
 node_modules/
-
-# Environment variables and secrets
+dist/
+coverage/
+logs/
+*.log
 .env
 .env.*
 !.env.example
-
-# Build files
-dist/
-build/
-
-# Logs
-logs/
-*.log
-
-# Editor settings
-.vscode/
-
-# Operating system files
 .DS_Store
-Thumbs.db
+.vscode/
+.idea/
