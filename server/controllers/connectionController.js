@@ -1,231 +1,114 @@
-
 const Connection = require("../models/Connection");
 const User = require("../models/User");
-const Notification = require("../models/Notification");
+const AppError = require("../utils/AppError");
+const { ok, parsePagination, pageMeta } = require("../utils/response");
+const { notify } = require("../services/notificationService");
+const { isOnline } = require("../sockets");
 
-// Send connection request
-const sendRequest = async (req, res) => {
-  try {
-    const { receiverId } = req.body;
-    const senderId = req.user.id;
+const PERSON = "name avatar college department ratingAverage ratingCount";
 
-    // Check receiver ID
-    if (!receiverId) {
-      return res.status(400).json({
-        success: false,
-        message: "Receiver ID is required",
-      });
+exports.send = async (req, res) => {
+  const { recipientId, message } = req.body;
+  if (recipientId === String(req.user._id)) throw new AppError("You can't connect with yourself.", 400);
+  const recipient = await User.findOne({ _id: recipientId, status: "active" });
+  if (!recipient) throw new AppError("Student not found.", 404);
+
+  const pairKey = Connection.pairKeyFor(req.user._id, recipientId);
+  let connection = await Connection.findOne({ pairKey });
+  if (connection) {
+    if (connection.status === "accepted") throw new AppError("You're already connected.", 409);
+    if (connection.status === "pending") {
+      throw new AppError(
+        String(connection.requester) === String(req.user._id)
+          ? "Your request is already pending."
+          : "This student already sent you a request — accept it from your Connections page.",
+        409
+      );
     }
-
-    // Check whether receiver exists
-    const receiver = await User.findById(receiverId);
-
-    if (!receiver) {
-      return res.status(404).json({
-        success: false,
-        message: "Student not found",
-      });
-    }
-
-    // Prevent sending request to yourself
-    if (senderId === receiverId) {
-      return res.status(400).json({
-        success: false,
-        message: "You cannot send a request to yourself",
-      });
-    }
-
-    // Check existing connection in either direction
-    const existingRequest = await Connection.findOne({
-      $or: [
-        { sender: senderId, receiver: receiverId },
-        { sender: receiverId, receiver: senderId },
-      ],
-    });
-
-    if (existingRequest) {
-      return res.status(409).json({
-        success: false,
-        message: "Connection request or connection already exists",
-      });
-    }
-
-    // Get sender details
-    const sender = await User.findById(senderId).select("name");
-
-    // Create new connection request
-    const connection = await Connection.create({
-      sender: senderId,
-      receiver: receiverId,
-    });
-
-    // Create notification for receiver
-    await Notification.create({
-      recipient: receiverId,
-      sender: senderId,
-      type: "request_received",
-      message: `${sender.name} sent you a connection request`,
-      relatedConnection: connection._id,
-    });
-
-    res.status(201).json({
-      success: true,
-      message: "Connection request sent successfully!",
-      connection,
-    });
-
-  } catch (error) {
-    console.error("Send request error:", error.message);
-
-    res.status(500).json({
-      success: false,
-      message: "Error sending connection request",
-    });
+    // A previously rejected pair may try again; the record is reused to keep one per pair.
+    Object.assign(connection, { requester: req.user._id, recipient: recipientId, status: "pending", message, respondedAt: undefined });
+    await connection.save();
+  } else {
+    connection = await Connection.create({ requester: req.user._id, recipient: recipientId, message, pairKey });
   }
+
+  await notify({
+    recipient: recipientId,
+    sender: req.user._id,
+    type: "connection_request",
+    message: `${req.user.name} wants to connect with you.`,
+    link: "/connections?tab=incoming",
+  });
+  return ok(res, { connection }, "Connection request sent.", 201);
 };
 
+exports.list = async (req, res) => {
+  const { type } = req.validatedQuery;
+  const { page, limit, skip } = parsePagination(req.validatedQuery, { defaultLimit: 20 });
+  const me = req.user._id;
+  const filter =
+    type === "incoming"
+      ? { recipient: me, status: "pending" }
+      : type === "sent"
+        ? { requester: me, status: "pending" }
+        : { $or: [{ requester: me }, { recipient: me }], status: "accepted" };
 
-// Get incoming connection requests
-const getIncomingRequests = async (req, res) => {
-  try {
-    const requests = await Connection.find({
-      receiver: req.user.id,
-      status: "pending",
-    })
-      .populate("sender", "name email department college skillsOffered")
-      .sort({ createdAt: -1 });
-
-    res.status(200).json({
-      success: true,
-      count: requests.length,
-      requests,
-    });
-
-  } catch (error) {
-    console.error("Incoming requests error:", error.message);
-
-    res.status(500).json({
-      success: false,
-      message: "Error fetching incoming requests",
-    });
-  }
+  const [items, total] = await Promise.all([
+    Connection.find(filter).sort({ updatedAt: -1 }).skip(skip).limit(limit).populate("requester recipient", PERSON).lean(),
+    Connection.countDocuments(filter),
+  ]);
+  const connections = items.map((c) => {
+    const other = String(c.requester._id) === String(me) ? c.recipient : c.requester;
+    return { _id: c._id, status: c.status, message: c.message, createdAt: c.createdAt, updatedAt: c.updatedAt, user: { ...other, online: isOnline(other._id) } };
+  });
+  return ok(res, { connections, pagination: pageMeta(page, limit, total) });
 };
 
-
-// Accept or reject connection request
-const updateRequestStatus = async (req, res) => {
-  try {
-    const { status } = req.body;
-    const { id } = req.params;
-
-    if (!["accepted", "rejected"].includes(status)) {
-      return res.status(400).json({
-        success: false,
-        message: "Status must be accepted or rejected",
-      });
-    }
-
-    const request = await Connection.findOne({
-      _id: id,
-      receiver: req.user.id,
-      status: "pending",
-    });
-
-    if (!request) {
-      return res.status(404).json({
-        success: false,
-        message: "Pending connection request not found",
-      });
-    }
-
-    // Get the name of the student updating the request
-    const receiver = await User.findById(req.user.id).select("name");
-
-    // Update connection status
-    request.status = status;
-    await request.save();
-
-    // Notify the original sender
-    await Notification.create({
-      recipient: request.sender,
-      sender: req.user.id,
-      type: status === "accepted"
-        ? "request_accepted"
-        : "request_rejected",
-      message: `${receiver.name} ${status} your connection request`,
-      relatedConnection: request._id,
-    });
-
-    res.status(200).json({
-      success: true,
-      message: `Connection request ${status} successfully!`,
-      request,
-    });
-
-  } catch (error) {
-    console.error("Update request error:", error.message);
-
-    res.status(500).json({
-      success: false,
-      message: "Error updating connection request",
-    });
-  }
+exports.counts = async (req, res) => {
+  const me = req.user._id;
+  const [incoming, sent, accepted] = await Promise.all([
+    Connection.countDocuments({ recipient: me, status: "pending" }),
+    Connection.countDocuments({ requester: me, status: "pending" }),
+    Connection.countDocuments({ $or: [{ requester: me }, { recipient: me }], status: "accepted" }),
+  ]);
+  return ok(res, { counts: { incoming, sent, accepted } });
 };
 
-
-// Get accepted connections
-const getMyConnections = async (req, res) => {
-  try {
-    const connections = await Connection.find({
-      $or: [
-        { sender: req.user.id },
-        { receiver: req.user.id },
-      ],
-      status: "accepted",
-    })
-      .populate(
-        "sender",
-        "name email department college skillsOffered skillsWanted"
-      )
-      .populate(
-        "receiver",
-        "name email department college skillsOffered skillsWanted"
-      )
-      .sort({ updatedAt: -1 });
-
-    const myConnections = connections.map((connection) => {
-      const isSender =
-        connection.sender._id.toString() === req.user.id;
-
-      return {
-        connectionId: connection._id,
-        connectedUser: isSender
-          ? connection.receiver
-          : connection.sender,
-        connectedAt: connection.updatedAt,
-      };
-    });
-
-    res.status(200).json({
-      success: true,
-      count: myConnections.length,
-      connections: myConnections,
-    });
-
-  } catch (error) {
-    console.error("Get connections error:", error.message);
-
-    res.status(500).json({
-      success: false,
-      message: "Error fetching connections",
-    });
-  }
+const respond = (status) => async (req, res) => {
+  const connection = await Connection.findOne({ _id: req.params.id, recipient: req.user._id, status: "pending" });
+  if (!connection) throw new AppError("Request not found or already handled.", 404);
+  connection.status = status;
+  connection.respondedAt = new Date();
+  await connection.save();
+  await notify({
+    recipient: connection.requester,
+    sender: req.user._id,
+    type: status === "accepted" ? "connection_accepted" : "connection_rejected",
+    message: status === "accepted" ? `${req.user.name} accepted your connection request.` : `${req.user.name} declined your connection request.`,
+    link: status === "accepted" ? `/students/${req.user._id}` : "/discover",
+  });
+  return ok(res, { connection }, status === "accepted" ? "Connection accepted." : "Request declined.");
 };
 
+exports.accept = respond("accepted");
+exports.reject = respond("rejected");
 
-module.exports = {
-  sendRequest,
-  getIncomingRequests,
-  updateRequestStatus,
-  getMyConnections,
+// Cancels a pending request you sent, or removes an accepted connection.
+exports.remove = async (req, res) => {
+  const me = req.user._id;
+  const connection = await Connection.findOne({ _id: req.params.id, $or: [{ requester: me }, { recipient: me }] });
+  if (!connection) throw new AppError("Connection not found.", 404);
+  if (connection.status === "pending" && String(connection.requester) !== String(me)) {
+    throw new AppError("Use reject to decline a request you received.", 400);
+  }
+  if (connection.status === "rejected") throw new AppError("Connection not found.", 404);
+  await connection.deleteOne();
+  return ok(res, {}, connection.status === "pending" ? "Request cancelled." : "Connection removed.");
+};
+
+exports.status = async (req, res) => {
+  const connection = await Connection.findOne({ pairKey: Connection.pairKeyFor(req.user._id, req.params.userId) }).lean();
+  return ok(res, {
+    connection: connection ? { id: connection._id, status: connection.status, outgoing: String(connection.requester) === String(req.user._id) } : null,
+  });
 };

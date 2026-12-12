@@ -1,79 +1,35 @@
-
 const Notification = require("../models/Notification");
+const AppError = require("../utils/AppError");
+const { ok, parsePagination, pageMeta } = require("../utils/response");
 
-// Get all notifications of the logged-in student
-const getNotifications = async (req, res) => {
-  try {
-    const notifications = await Notification.find({
-      recipient: req.user.id,
-    })
-      .populate("sender", "name email department")
-      .populate("relatedConnection", "status")
-      .sort({ createdAt: -1 });
-
-    const unreadCount = await Notification.countDocuments({
-      recipient: req.user.id,
-      isRead: false,
-    });
-
-    res.status(200).json({
-      success: true,
-      count: notifications.length,
-      unreadCount,
-      notifications,
-    });
-  } catch (error) {
-    console.error("Get notifications error:", error.message);
-
-    res.status(500).json({
-      success: false,
-      message: "Error fetching notifications",
-    });
-  }
+exports.list = async (req, res) => {
+  const { page, limit, skip } = parsePagination(req.query, { defaultLimit: 20 });
+  const filter = { recipient: req.user._id };
+  if (req.query.unread === "true") filter.isRead = false;
+  const [notifications, total, unread] = await Promise.all([
+    Notification.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit).populate("sender", "name avatar").lean(),
+    Notification.countDocuments(filter),
+    Notification.countDocuments({ recipient: req.user._id, isRead: false }),
+  ]);
+  return ok(res, { notifications, unread, pagination: pageMeta(page, limit, total) });
 };
 
-// Mark one notification as read
-const markAsRead = async (req, res) => {
-  try {
-    const { id } = req.params;
+exports.unreadCount = async (req, res) =>
+  ok(res, { unread: await Notification.countDocuments({ recipient: req.user._id, isRead: false }) });
 
-    const notification = await Notification.findOneAndUpdate(
-      {
-        _id: id,
-        recipient: req.user.id,
-      },
-      {
-        isRead: true,
-      },
-      {
-        new: true,
-        runValidators: true,
-      }
-    );
-
-    if (!notification) {
-      return res.status(404).json({
-        success: false,
-        message: "Notification not found",
-      });
-    }
-
-    res.status(200).json({
-      success: true,
-      message: "Notification marked as read",
-      notification,
-    });
-  } catch (error) {
-    console.error("Mark notification error:", error.message);
-
-    res.status(500).json({
-      success: false,
-      message: "Error updating notification",
-    });
-  }
+exports.markRead = async (req, res) => {
+  const n = await Notification.findOneAndUpdate({ _id: req.params.id, recipient: req.user._id }, { isRead: true }, { returnDocument: "after" });
+  if (!n) throw new AppError("Notification not found.", 404);
+  return ok(res, { notification: n });
 };
 
-module.exports = {
-  getNotifications,
-  markAsRead,
+exports.markAllRead = async (req, res) => {
+  const r = await Notification.updateMany({ recipient: req.user._id, isRead: false }, { isRead: true });
+  return ok(res, { updated: r.modifiedCount }, "All notifications marked as read.");
+};
+
+exports.remove = async (req, res) => {
+  const n = await Notification.findOneAndDelete({ _id: req.params.id, recipient: req.user._id });
+  if (!n) throw new AppError("Notification not found.", 404);
+  return ok(res, {}, "Notification deleted.");
 };

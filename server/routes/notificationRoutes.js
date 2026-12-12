@@ -1,19 +1,14 @@
+const router = require("express").Router();
+const c = require("../controllers/notificationController");
+const validate = require("../middleware/validate");
+const { protect } = require("../middleware/auth");
+const { idParam } = require("../validators");
 
-const express = require("express");
-
-const protect = require("../middleware/authMiddleware");
-
-const {
-  getNotifications,
-  markAsRead,
-} = require("../controllers/notificationController");
-
-const router = express.Router();
-
-// Get all notifications
-router.get("/", protect, getNotifications);
-
-// Mark notification as read
-router.patch("/:id/read", protect, markAsRead);
+router.use(protect);
+router.get("/", c.list);
+router.get("/unread-count", c.unreadCount);
+router.patch("/read-all", c.markAllRead);
+router.patch("/:id/read", validate({ params: idParam }), c.markRead);
+router.delete("/:id", validate({ params: idParam }), c.remove);
 
 module.exports = router;
